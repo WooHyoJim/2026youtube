@@ -1,10 +1,13 @@
+import os
 import re
+import urllib.request
 from collections import Counter
 
 import numpy as np
 import pandas as pd
 import streamlit as st
 import matplotlib.pyplot as plt
+import matplotlib.font_manager as fm
 from wordcloud import WordCloud
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
@@ -14,8 +17,51 @@ from googleapiclient.errors import HttpError
 # =========================================================
 st.set_page_config(page_title="유튜브 댓글 분석기", page_icon="🎬", layout="wide")
 
-# Streamlit Cloud에서 packages.txt로 설치되는 나눔고딕 폰트 경로
-FONT_PATH = "/usr/share/fonts/truetype/nanum/NanumGothic.ttf"
+# 시스템에 설치되어 있을 수 있는 한글 폰트 후보 경로들
+FONT_CANDIDATES = [
+    "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
+    "/usr/share/fonts/truetype/nanum/NanumGothic-Regular.ttf",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+]
+
+# 시스템 폰트를 못 찾을 경우 앱이 직접 내려받아 쓰는 예비 폰트
+FONT_DOWNLOAD_URL = (
+    "https://raw.githubusercontent.com/googlefonts/nanum-gothic/main/fonts/ttf/NanumGothic-Regular.ttf"
+)
+LOCAL_FONT_PATH = os.path.join(os.path.dirname(__file__), "NanumGothic-Regular.ttf")
+
+
+@st.cache_resource(show_spinner=False)
+def get_font_path():
+    """사용 가능한 한글 폰트 경로를 찾아 반환. 없으면 다운로드해서 로컬에 저장."""
+    for path in FONT_CANDIDATES:
+        if os.path.exists(path):
+            return path
+
+    if os.path.exists(LOCAL_FONT_PATH):
+        return LOCAL_FONT_PATH
+
+    try:
+        urllib.request.urlretrieve(FONT_DOWNLOAD_URL, LOCAL_FONT_PATH)
+        return LOCAL_FONT_PATH
+    except Exception:
+        return None
+
+
+FONT_PATH = get_font_path()
+
+if FONT_PATH:
+    # matplotlib(막대그래프, 원그래프 등)에도 한글 폰트를 등록
+    fm.fontManager.addfont(FONT_PATH)
+    FONT_NAME = fm.FontProperties(fname=FONT_PATH).get_name()
+    plt.rcParams["font.family"] = FONT_NAME
+    plt.rcParams["axes.unicode_minus"] = False
+else:
+    FONT_NAME = None
+    st.warning(
+        "한글 폰트를 불러오지 못했습니다. 워드클라우드/그래프의 한글이 깨질 수 있어요. "
+        "네트워크 상태를 확인하거나 잠시 후 새로고침 해주세요."
+    )
 
 STOPWORDS = set("""
 그리고 그런데 그래서 하지만 이거 저거 그거 진짜 정말 완전 그냥 너무 정도
@@ -215,6 +261,8 @@ if df is not None:
 
         if not all_tokens:
             st.info("워드클라우드를 만들 만한 한글 단어가 충분하지 않습니다.")
+        elif not FONT_PATH:
+            st.error("한글 폰트를 불러오지 못해 워드클라우드를 생성할 수 없습니다. 잠시 후 새로고침 해주세요.")
         else:
             freq = Counter(all_tokens)
 
@@ -245,7 +293,7 @@ if df is not None:
                 fig2, ax2 = plt.subplots(figsize=(5, 6))
                 ax2.barh(top_df["단어"][::-1], top_df["빈도수"][::-1], color="#4ECDC4")
                 ax2.set_xlabel("빈도수")
-                plt.rcParams["font.family"] = "NanumGothic"
+                plt.rcParams["font.family"] = FONT_NAME if FONT_NAME else "sans-serif"
                 st.pyplot(fig2)
 
     # ---- 감정 분석 탭 ----
@@ -255,7 +303,7 @@ if df is not None:
 
         with c1:
             fig3, ax3 = plt.subplots()
-            plt.rcParams["font.family"] = "NanumGothic"
+            plt.rcParams["font.family"] = FONT_NAME if FONT_NAME else "sans-serif"
             colors = {"긍정": "#4ECDC4", "중립": "#B0B0B0", "부정": "#FF6B6B"}
             ax3.pie(
                 sentiment_counts.values,
